@@ -28,6 +28,7 @@ def reset_state(monkeypatch, tmp_path):
     app._state = app._State(start_time=datetime.now(timezone.utc))
     monkeypatch.setattr(app, "_snapshot_store", app.SnapshotStore(tmp_path / "reports"))
     monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", -1)
+    monkeypatch.setattr(app.config, "REVIEW_HOUR_LOCAL", 24)
     journal = RefreshJournal(tmp_path / "buysignal.schedule.journal.json")
     monkeypatch.setattr(app.runner, "macro_journal", lambda: journal)
     monkeypatch.setattr(app.runner, "refresh_macro", lambda **kwargs: [])
@@ -169,7 +170,7 @@ def test_an_undelivered_count_change_is_sent_on_the_next_tick(monkeypatch):
     assert len(attempts) == 1 and len(delivered) == 1 and "Checklist 1 → 2 of 5" in delivered[0]
 
 
-def test_the_end_of_day_report_carries_a_count_change_and_logs_the_session(monkeypatch, sent, checklist_log_path):
+def test_the_evening_slot_logs_the_session_and_sends_only_the_count_push(monkeypatch, sent, checklist_log_path):
     from buysignal.analysis import checklist_log
     monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", 20)
     monkeypatch.setattr(app, "_etf_closes", lambda now: {"VWCG": (60.5, "2026-07-24", "EUR")})
@@ -178,12 +179,12 @@ def test_the_end_of_day_report_carries_a_count_change_and_logs_the_session(monke
     monkeypatch.setattr(app, "compute_signal", lambda: result)
     app.handle_tick(result, None, now=_ct(20))
     app.handle_tick(result, None, now=_ct(21))
-    assert len(sent) == 1 and sent[0].startswith("<b>End of day</b>\n\n<b>Checklist 1 → 3 of 5</b>")
+    assert len(sent) == 1 and sent[0].startswith("<b>Checklist 1 → 3 of 5</b>")
     rows = checklist_log.read(checklist_log_path)
     assert len(rows) == 1 and rows[0]["session"] == "2026-07-24" and rows[0]["count"] == 3
     assert rows[0]["etfs"] == {"VWCG": {"close": 60.5, "observed": "2026-07-24", "currency": "EUR"}}
-    app.handle_tick(result, None, now=_ct(20, day=25))  # Saturday: the report goes out, no session is logged
-    assert len(sent) == 2 and len(checklist_log.read(checklist_log_path)) == 1
+    app.handle_tick(result, None, now=_ct(20, day=25))  # Saturday: nothing is sent or logged
+    assert len(sent) == 1 and len(checklist_log.read(checklist_log_path)) == 1
 
 
 def test_handle_tick_records_last_tick_and_error():
@@ -237,24 +238,26 @@ def test_report_has_nothing_to_show_when_the_tick_failed_with_no_cache():
     assert app.report_result(None, RuntimeError("boom"), None, compute=_never_computes) is None
 
 
-# handle_tick: daily-report wiring
+# handle_tick: evening refresh and reviews
 
 
-def test_handle_tick_sends_the_daily_report_once_per_day(monkeypatch, sent, make_subsignal, make_buy_signal):
+def test_the_evening_refresh_runs_once_a_day_and_sends_nothing(monkeypatch, sent, make_subsignal, make_buy_signal):
     monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", 20)
+    refreshes = []
+    monkeypatch.setattr(app.runner, "refresh_macro", lambda **kwargs: refreshes.append(kwargs["force"]) or [])
     result = make_buy_signal([make_subsignal("vix", "none", "x", passes=False)])
     monkeypatch.setattr(app, "compute_signal", lambda: result)
 
     app.handle_tick(result, None, now=_ct(20))
-    app.handle_tick(result, None, now=_ct(20))
+    app.handle_tick(result, None, now=_ct(21))
 
-    assert len([s for s in sent if "End of day" in s]) == 1
+    assert refreshes == [True] and sent == []
 
 
-def test_handle_tick_force_refreshes_and_recomputes_before_the_daily_report(
+def test_handle_tick_force_refreshes_and_recomputes_in_the_evening_slot(
     monkeypatch, sent, make_subsignal, make_buy_signal
 ):
-    """The tick's result was computed before any refresh, so the report must not reuse it."""
+    """The tick's result was computed before any refresh, so the log must not reuse it."""
     monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", 20)
     calls = []
     monkeypatch.setattr(app.runner, "refresh_macro", lambda **kwargs: calls.append(("refresh", kwargs["force"])) or [])
@@ -266,11 +269,10 @@ def test_handle_tick_force_refreshes_and_recomputes_before_the_daily_report(
 
     assert calls == [("refresh", True), ("compute",)]
     assert app._state.last_result is fresh
-    assert len(sent) == 1
-    assert "stale-detail" not in "\n".join(sent)
+    assert sent == []
 
 
-def test_handle_tick_sends_the_daily_reports_refresh_failures_in_the_same_tick(
+def test_handle_tick_sends_the_evening_refresh_failures_in_the_same_tick(
     monkeypatch, sent, reset_state, make_subsignal, make_buy_signal
 ):
     monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", 20)
@@ -288,47 +290,12 @@ def test_handle_tick_sends_the_daily_reports_refresh_failures_in_the_same_tick(
     assert any("tab crashed" in s for s in sent)
 
 
-def test_handle_tick_sends_no_daily_report_outside_the_report_hour(monkeypatch, sent, make_subsignal, make_buy_signal):
-    monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", 20)
-    result = make_buy_signal([make_subsignal("vix", "none", "x", passes=False)])
-
-    app.handle_tick(result, None, now=_ct(19))
-
-    assert not any("End of day" in s for s in sent)
 
 
-def test_handle_tick_sends_no_daily_report_when_the_tick_failed_with_no_cache(monkeypatch, sent):
-    monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", 20)
-
-    app.handle_tick(None, RuntimeError("boom"), now=_ct(20))
-
-    assert not any("End of day" in s for s in sent)
 
 
-def test_handle_tick_flags_the_error_when_the_daily_report_falls_back_to_the_cache(
-    monkeypatch, sent, make_subsignal, make_buy_signal
-):
-    monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", 20)
-    app._state.last_result = make_buy_signal([make_subsignal("vix", "none", "x", passes=False)])
-
-    app.handle_tick(None, RuntimeError("boom"), now=_ct(20))
-
-    report = next(s for s in sent if "End of day" in s)
-    assert "latest tick failed" in report
-    assert "boom" in report
 
 
-def test_handle_tick_daily_report_carries_no_error_flag_after_an_idle_tick(
-    monkeypatch, sent, make_subsignal, make_buy_signal
-):
-    monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", 20)
-    fresh = make_buy_signal([make_subsignal("vix", "none", "x", passes=False)])
-    monkeypatch.setattr(app, "compute_signal", lambda: fresh)
-
-    app.handle_tick(None, None, now=_ct(20))
-
-    report = next(s for s in sent if "End of day" in s)
-    assert "latest tick failed" not in report
 
 
 # handle_tick: refresh-failure pushes
@@ -371,21 +338,6 @@ def test_handle_tick_pushes_nothing_when_every_collector_succeeded(sent, reset_s
     assert sent == []
 
 
-def test_handle_tick_refresh_failures_do_not_corrupt_the_daily_report(
-    monkeypatch, sent, reset_state, make_buy_signal
-):
-    """The failure loop must not rebind handle_tick's own `error`: a healthy tick that happens
-    to carry a refresh failure would then report itself as a failed tick.
-    """
-    now = datetime.now(timezone.utc)
-    monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", now.astimezone(app.market_hours.CT).hour)
-    reset_state.record("fed_rate", ok=False, error="boom", now=now.astimezone(app.market_hours.ET))
-    monkeypatch.setattr(app, "compute_signal", lambda: make_buy_signal([]))
-
-    app.handle_tick(None, None, now)
-
-    report = next(text for text in sent if "End of day" in text)
-    assert "latest tick failed" not in report
 
 
 # handle_message dispatch
@@ -618,17 +570,6 @@ def test_start_hands_the_command_handler_to_the_transport(monkeypatch):
     assert started == [(app.handle_message, app.handle_callback)]
 
 
-def test_daily_report_is_not_marked_complete_after_delivery_failure(monkeypatch, make_buy_signal):
-    monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", 20)
-    monkeypatch.setattr(app, "compute_signal", lambda: make_buy_signal([]))
-    attempted = []
-    monkeypatch.setattr(app.transport, "send_report", lambda report: attempted.append(report) and False)
-    app.handle_tick(None, None, now=_ct(20))
-    assert app._state.last_report_date is None
-    monkeypatch.setattr(app.transport, "send_report", lambda report: attempted.append(report) or True)
-    app.handle_tick(None, None, now=_ct(21))
-    assert app._state.last_report_date == _ct(21).date()
-    assert len(attempted) == 2
 
 
 def test_watch_activation_retries_when_report_delivery_failed(monkeypatch, make_buy_signal, make_subsignal):
@@ -653,7 +594,7 @@ def test_overview_never_renders_charts(monkeypatch, make_buy_signal, make_subsig
     assert "Verbose facts" not in report.messages[0].text
 
 
-def test_a_late_end_of_day_report_logs_under_its_own_session(monkeypatch, sent, checklist_log_path, make_subsignal, make_buy_signal):
+def test_a_late_evening_slot_logs_under_its_own_session(monkeypatch, sent, checklist_log_path, make_subsignal, make_buy_signal):
     # 23:00 CT on a Friday is already Saturday in New York; the row still belongs to Friday.
     from buysignal.analysis import checklist_log
     monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", 20)
@@ -661,3 +602,31 @@ def test_a_late_end_of_day_report_logs_under_its_own_session(monkeypatch, sent, 
     monkeypatch.setattr(app, "compute_signal", lambda: result)
     app.handle_tick(result, None, now=_ct(23))
     assert [row["session"] for row in checklist_log.read(checklist_log_path)] == ["2026-07-24"]
+
+
+def test_reviews_are_due_on_sunday_and_the_first_evening_once_each(monkeypatch):
+    monkeypatch.setattr(app.config, "REVIEW_HOUR_LOCAL", 20)
+    zone = app.views.local_zone()
+    sunday, first = datetime(2026, 11, 29, 20, tzinfo=zone), datetime(2026, 12, 1, 20, tzinfo=zone)
+    assert app.reviews_due(sunday.replace(hour=19), {}) == []
+    assert app.reviews_due(sunday, {}) == ["week"]
+    assert app.reviews_due(sunday.replace(hour=23), {"week": sunday.date()}) == []
+    assert app.reviews_due(first, {"week": sunday.date()}) == ["month"]
+    assert app.reviews_due(datetime(2026, 2, 1, 21, tzinfo=zone), {}) == ["week", "month"]  # a Sunday the 1st: one message
+
+
+def test_the_week_review_is_sent_once_and_retried_after_a_failed_send(monkeypatch, make_buy_signal):
+    monkeypatch.setattr(app.config, "REVIEW_HOUR_LOCAL", 20)
+    monkeypatch.setattr(app, "compute_signal", lambda: make_buy_signal([]))
+    monkeypatch.setattr(app.checklist_log, "read", lambda: [])
+    cutoffs = []
+    monkeypatch.setattr(app.views, "review", lambda result, period, cutoff, sessions: cutoffs.append((period, cutoff)) or "review")
+    sunday = datetime(2026, 11, 29, 20, tzinfo=app.views.local_zone())
+    monkeypatch.setattr(app.transport, "send", lambda text, **kwargs: False)
+    app.handle_tick(None, None, sunday)
+    delivered = []
+    monkeypatch.setattr(app.transport, "send", lambda text, **kwargs: delivered.append(text) or True)
+    app.handle_tick(None, None, sunday + timedelta(hours=1))
+    app.handle_tick(None, None, sunday + timedelta(hours=2))
+    assert delivered == ["review"] and cutoffs[-1] == ("week", date(2026, 11, 29))
+

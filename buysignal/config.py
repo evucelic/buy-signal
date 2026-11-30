@@ -129,7 +129,8 @@ MSCI_RENDER_WAIT_SEC = 15            # JS challenge + SPA render time before rea
 # Two ticks: spares a rate-limited source without losing a day to a transient failure.
 REFRESH_RETRY_BACKOFF = timedelta(hours=2)
 TICK_INTERVAL_SEC = 3600  # 1h between ticks in --loop mode
-DAILY_REPORT_HOUR_CT = 20  # send the end-of-day Telegram report at 8pm Central
+DAILY_REPORT_HOUR_CT = 20  # 8pm Central: forced macro refresh and the session's checklist log line
+REVIEW_HOUR_LOCAL = 20  # week review on Sunday, month review on the 1st, in TELEGRAM_TIMEZONE
 
 # Resource and fetch budgets (overridable on small deployments)
 LIVE_CACHE_TTL_SEC = int(os.environ.get("LIVE_CACHE_TTL_SEC", "300"))

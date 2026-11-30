@@ -100,3 +100,38 @@ def test_refresh_failures_lists_each_collector_and_escapes_it():
     assert "Refresh failed" in block
     assert "fed_rate" in block
     assert "&lt;503&gt;" in block
+
+
+def _reviewed(period, cutoff, sessions=()):
+    import pandas as pd
+    from buysignal.signals.base import SubSignal
+    from buysignal.signals.buy_signal import assess
+    from buysignal.telegram_bot import views
+    days = pd.bdate_range("2025-12-01", "2026-11-30").drop(pd.Timestamp("2026-11-26"))  # Thanksgiving
+    spy = pd.Series(100., index=days)
+    spy[pd.Timestamp("2025-12-31")] = 80.   # year base
+    spy[pd.Timestamp("2026-10-30")] = 90.   # October's last close
+    spy[pd.Timestamp("2026-11-20")] = 95.   # the previous week's last close
+    spy[pd.Timestamp("2026-11-27")] = 104.5
+    market = SubSignal("market_dip", -.05, "flat", "", history=pd.DataFrame({"SPY": spy}))
+    credit = SubSignal("credit", 1.6, "calm", "", passes=True, history=pd.DataFrame(
+        {"date": pd.to_datetime(["2026-11-17", "2026-11-24"]), "spread": [1.5, 1.6]}))
+    return views.review(assess([market, credit]), period, cutoff, list(sessions))
+
+
+def test_the_week_review_measures_each_column_from_a_fixed_start():
+    from datetime import date
+    text = _reviewed("week", date(2026, 11, 29), [{"session": "2026-11-25", "count": 4, "of": 5},
+                                                   {"session": "2026-11-27", "count": 3, "of": 5},
+                                                   {"session": "2026-11-20", "count": 2, "of": 5}])
+    assert "Week review</b> · 23 Nov–27 Nov 2026" in text
+    assert "SPY  +10.0%  +16.1%  +30.6%" in text   # from Fri 20 Nov, 30 Oct and 31 Dec closes
+    assert "Credit  160 bp  +10 bp" in text and "Credit to 24 Nov" in text
+    assert "Checklist 4 of 5 on 1, 3 of 5 on 1 of 2 sessions" in text
+
+
+def test_the_month_review_stops_at_the_month_end():
+    from datetime import date
+    text = _reviewed("month", date(2026, 10, 31))
+    assert "Month review</b> · October 2026" in text
+    assert "SPY  -10.0%  +12.5%   —" in text  # no close from 12 months earlier

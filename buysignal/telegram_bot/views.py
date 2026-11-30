@@ -43,13 +43,17 @@ _MARKS = {"pass": "✅", "fail": "❌", "incomplete": "❔"}
 _CURVE_STATES = {"steep": "steep", "flat": "flat", "inverted": "inverted", "deep_inversion": "deeply inverted"}
 
 
+def local_zone() -> ZoneInfo:
+    return ZoneInfo(os.environ.get("TELEGRAM_TIMEZONE", "Europe/Zagreb"))
+
+
 def stamp(value, *, short=False):
     if value is None or pd.isna(value):
         return "—"
     value = pd.Timestamp(value)
     if value.tzinfo is None:
         return value.strftime("%Y-%m-%d")
-    value = value.tz_convert(ZoneInfo(os.environ.get("TELEGRAM_TIMEZONE", "Europe/Zagreb")))
+    value = value.tz_convert(local_zone())
     return value.strftime("%m-%d %H:%M" if short else "%Y-%m-%d %H:%M %Z")
 
 
@@ -233,6 +237,66 @@ def _sources(by_name: dict, caches, now: datetime) -> str:
         lines.append(f"{label} {esc(observed)} ({esc(stamp(fetched or refreshed.get(key), short=True))})")
     lines.append("Report " + esc(stamp(now)))
     return "<blockquote expandable>" + "\n".join(lines) + "</blockquote>"
+
+
+def _before(series: pd.Series, day: pd.Timestamp):
+    """The last value before `day`: the base a change over a period starting that day is measured from."""
+    prior = series.loc[:day - pd.Timedelta(days=1)]
+    return None if prior.empty else prior.iloc[-1]
+
+
+def review(result: BuySignal, period: str, cutoff, sessions: list[dict]) -> str | None:
+    """Week or month review through `cutoff`: the period's change beside longer spans, each from a fixed start."""
+    by_name = {s.name: s for s in result.subsignals}
+    market = by_name.get("market_dip")
+    if market is None or market.history is None or "SPY" not in market.history:
+        return None
+    spy = market.history["SPY"].dropna().loc[:pd.Timestamp(cutoff)]
+    if spy.empty:
+        return None
+    end = spy.index[-1]
+    year = end.replace(month=1, day=1)
+    if period == "week":
+        start = spy.loc[end - pd.Timedelta(days=end.weekday()):].index[0]
+        title = f"<b>Week review</b> · {start:%-d %b}–{end:%-d %b %Y}"
+        labels, anchors = ("Week", "MTD", "YTD"), (start, end.replace(day=1), year)
+    else:
+        start = end.replace(day=1)
+        title = f"<b>Month review</b> · {end:%B %Y}"
+        labels, anchors = ("Month", "YTD", "1Y"), (start, year, start - pd.DateOffset(months=11))
+    rows, notes = [("", *labels)], []
+    for name in INDEXES:
+        if name not in market.history:
+            continue
+        closes = market.history[name].dropna().loc[:end]
+        bases = [_before(closes, anchor) for anchor in anchors]
+        if len(closes) and bases[0] is not None:
+            rows.append((_INDEX_BUTTONS.get(name, name),
+                         *["—" if base is None else f"{closes.iloc[-1] / base - 1:+.1%}" for base in bases]))
+            if closes.index[-1] < end:
+                notes.append(f"{_INDEX_BUTTONS.get(name, name)} to {closes.index[-1]:%-d %b}")
+    lines = [title, "", "<b>Markets</b>", _pre(_lines(rows))]
+    rows = [("", "End", *labels[:2])]
+    for name, label, level, change in (("vix", "VIX", "{:.1f}", "{:+.1f}"), ("credit", "Credit", "{:.0f} bp", "{:+.0f} bp"),
+                                       ("yield_curve", "Curve", "{:+.2f}", "{:+.2f}")):
+        series = _measure(by_name[name]) if by_name.get(name) is not None else None
+        series = None if series is None else series.loc[:end]
+        if series is None or series.empty:
+            continue
+        bases = [_before(series, anchor) for anchor in anchors[:2]]
+        rows.append((label, level.format(series.iloc[-1]),
+                     *["—" if base is None else change.format(series.iloc[-1] - base) for base in bases]))
+        if series.index[-1].normalize() < end:
+            notes.append(f"{label} to {series.index[-1]:%-d %b}")
+    if len(rows) > 1:
+        lines += ["", "<b>Readings</b>", _pre(_lines(rows))]
+    counts = [row for row in sessions if start <= pd.Timestamp(row["session"]) <= end]
+    if counts:
+        tally = pd.Series([f"{row['count']} of {row['of']}" if not row.get("incomplete") else "incomplete" for row in counts]).value_counts()
+        lines.append("Checklist " + ", ".join(f"{label} on {n}" for label, n in tally.items()) + f" of {len(counts)} sessions")
+    if notes:
+        lines.append(esc(" · ".join(notes)))
+    return "\n".join(lines)
 
 
 def overview(result: BuySignal, caches, now: datetime):
