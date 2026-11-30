@@ -29,6 +29,7 @@ def reset_state(monkeypatch, tmp_path):
     monkeypatch.setattr(app, "_snapshot_store", app.SnapshotStore(tmp_path / "reports"))
     monkeypatch.setattr(app.config, "DAILY_REPORT_HOUR_CT", -1)
     monkeypatch.setattr(app.config, "REVIEW_HOUR_LOCAL", 24)
+    monkeypatch.setattr(app.config, "PUSH_CONFIRM_SEC", 0)
     journal = RefreshJournal(tmp_path / "buysignal.schedule.journal.json")
     monkeypatch.setattr(app.runner, "macro_journal", lambda: journal)
     monkeypatch.setattr(app.runner, "refresh_macro", lambda **kwargs: [])
@@ -630,3 +631,15 @@ def test_the_week_review_is_sent_once_and_retried_after_a_failed_send(monkeypatc
     app.handle_tick(None, None, sunday + timedelta(hours=2))
     assert delivered == ["review"] and cutoffs[-1] == ("week", date(2026, 11, 29))
 
+
+def test_a_push_waits_until_the_change_has_held_for_two_hours(monkeypatch, sent):
+    monkeypatch.setattr(app.config, "PUSH_CONFIRM_SEC", 2 * 3600)
+    now = datetime(2026, 3, 9, 15, 0, tzinfo=timezone.utc)
+    app.handle_tick(_count(1), None, now)
+    app.handle_tick(_count(2), None, now + timedelta(hours=1))
+    app.handle_tick(_count(1), None, now + timedelta(hours=2))  # reverted: the pending change is dropped
+    app.handle_tick(_count(2), None, now + timedelta(hours=3))
+    app.handle_tick(_count(2), None, now + timedelta(hours=4))
+    assert sent == []
+    app.handle_tick(_count(2), None, now + timedelta(hours=5))
+    assert len(sent) == 1 and sent[0].startswith("<b>Checklist 1 → 2 of 5</b>")

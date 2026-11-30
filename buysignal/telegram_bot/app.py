@@ -120,13 +120,18 @@ def _deliver_preclose(sessions, now):
     with _notification_lock:
         with _lock:
             seen = _state.seen
-        heading, after = pushes.decide(seen, result, now.astimezone(market_hours.CT).date())
+        heading, after = _decide(seen, result, now)
         delivered = _deliver_report(result, heading, prefix=prefix, now=now, preclose=sessions)
         if delivered:
             with _lock:
                 _state.last_result = result
                 _state.seen = after
     return delivered
+
+
+def _decide(seen, result, now):
+    heading, after = pushes.decide(seen, result, now.astimezone(market_hours.CT).date())
+    return pushes.confirm(seen, heading, after, now, timedelta(seconds=config.PUSH_CONFIRM_SEC))
 
 
 def reviews_due(local: datetime, sent: dict) -> list[str]:
@@ -276,7 +281,7 @@ def handle_tick(result: BuySignal | None, error: Exception | None, now: datetime
     with _notification_lock:
         with _lock:
             seen = _state.seen
-        heading, after = pushes.decide(seen, result, now_ct.date())
+        heading, after = _decide(seen, result, now)
         if not heading or _deliver_report(result, heading, now=now):
             with _lock:
                 _state.seen = after

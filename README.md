@@ -16,7 +16,7 @@ Headline: conditions passing, e.g. `3 of 5`. Thresholds as set on 2026-11-05.
 
 Missing or stale data fails and is flagged (`4 of 5 incomplete`, `[?]`). Credit spread and yield curve are context only. Each NYSE session appends one line to `data/checklistlog.jsonl`; never rewritten or backfilled.
 
-Reports: pre-close (16:30 Zagreb) on Xetra/London days; week review Sunday 20:00, month review on the 1st at 20:00 (Week, MTD, YTD / Month, YTD, 1Y, each from a fixed start). Pushes when VIX reaches 22 or 30, SPY enters a dip, both clear, or the count changes.
+Reports: pre-close (16:30 Zagreb) on Xetra/London days; week review Sunday 20:00, month review on the 1st at 20:00 (Week, MTD, YTD / Month, YTD, 1Y, each from a fixed start). Pushes when VIX reaches 22 or 30, SPY enters a dip, both clear, or the count changes, once the change has held for 2 hours.
 
 ## Commands
 

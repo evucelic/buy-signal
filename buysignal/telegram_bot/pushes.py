@@ -5,7 +5,7 @@ Callers adopt the returned Seen only after delivery, so an outage delays a push 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime, timedelta
 
 from buysignal.config import VIX_STRONG
 from buysignal.signals.buy_signal import INCOMPLETE, BuySignal, usable
@@ -20,6 +20,8 @@ class Seen:
     high_fear: bool = False              # VIX was at 30+ at the last reading that knew it
     high_fear_date: date | None = None   # day of the last high-fear push: one a day at most
     count: int | None = None             # checklist count of the last complete reading
+    pending: tuple | None = None         # (alerting, high_fear, count) a push is waiting to confirm
+    pending_since: datetime | None = None
 
 
 def is_alerting(result: BuySignal) -> bool:
@@ -69,3 +71,14 @@ def decide(seen: Seen, result: BuySignal, today: date) -> tuple[str, Seen]:
     if complete and seen.count is not None and seen.count != result.passing_count:
         lines.append(f"<b>Checklist {seen.count} → {result.passing_count} of {result.required_count}</b>")
     return ("\n".join(lines) + "\n\n" if lines else ""), after
+
+
+def confirm(seen: Seen, heading: str, after: Seen, now: datetime, hold: timedelta) -> tuple[str, Seen]:
+    """Hold a push until its change has lasted `hold`; a reading that reverts drops it."""
+    if not heading:
+        return "", replace(after, pending=None, pending_since=None)
+    key = (after.alerting, after.high_fear, after.count)
+    since = seen.pending_since if seen.pending == key else now
+    if now - since < hold:
+        return "", replace(seen, pending=key, pending_since=since)
+    return heading, replace(after, pending=None, pending_since=None)
