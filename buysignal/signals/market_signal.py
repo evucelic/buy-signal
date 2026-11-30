@@ -78,16 +78,20 @@ def score(allow_refresh: bool = True) -> SubSignal:
         if name not in history:
             continue
         closes = history[name].dropna()
-        if len(closes) >= 22:
-            facts["index_changes"][name] = {
-                "changes": [float(closes.iloc[-1] / closes.iloc[-1-n] - 1) for n in (1, 5, 21)],
-                "date": str(closes.index[-1].date()),
-            }
         try:
             # Each index is described from its own sessions; the dip line is defined for SPY only.
             facts["index_facts"][name] = analyze_series(closes, name)
         except ValueError:
             continue
+        # Week is measured from the previous calendar week's last close: a sliding 5-session base
+        # jumps whenever a large move leaves the window, and holidays stretch it.
+        weeks = closes.index.to_period("W")
+        week_base = float(closes[weeks < weeks[-1]].iloc[-1])
+        facts["index_changes"][name] = {
+            "changes": [float(closes.iloc[-1] / closes.iloc[-2] - 1), float(closes.iloc[-1] / week_base - 1),
+                        facts["index_facts"][name]["drawdown"]],
+            "date": str(closes.index[-1].date()),
+        }
     drawdown = facts["drawdown"]
     condition_met = drawdown <= MARKET_DIP_THRESHOLD + 1e-12
     passes = condition_met and not facts["stale"]

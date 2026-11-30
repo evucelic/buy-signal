@@ -249,9 +249,10 @@ def overview(result: BuySignal, caches, now: datetime):
     market = by_name.get("market_dip")
     changes = market.metrics.get("index_changes", {}) if market else {}
     if changes:
-        rows = [("", "Day", "Week", "Month")]
+        rows = [("", "Day", "Week", "Off high")]
         rows += [(_INDEX_BUTTONS.get(name, name), *[f"{value:+.1%}" for value in item["changes"]]) for name, item in changes.items()]
-        lines += ["", "<b>Markets</b>", _pre(_lines(rows))]
+        session = pd.Timestamp(next(iter(changes.values()))["date"])
+        lines += ["", f"<b>Markets</b> · {session:%a %-d %b}", _pre(_lines(rows))]
     if result.state == INCOMPLETE:
         unknown = [_CHECK_NAMES[name] for name in REQUIRED_SIGNALS if not usable(by_name.get(name))]
         lines.append("⚠️ No current data: " + esc(", ".join(unknown)))
