@@ -156,13 +156,13 @@ def test_ranges_follow_the_available_history():
     from buysignal.analysis.signal_charts import available_ranges
     dates = pd.bdate_range(end='2026-11-02', periods=3000)
     long = SubSignal('vix', 20, 'none', '', history=pd.DataFrame({'date': dates, 'vix': 20.}))
-    assert available_ranges(long) == ('3m', '1y', '5y', 'max')
+    assert available_ranges(long) == ('3m', '1y', '5y')
     short = SubSignal('vix', 20, 'none', '', history=long.history.tail(300))
-    assert available_ranges(short) == ('3m', '1y', 'max')  # no "5Y" button that would show 14 months
+    assert available_ranges(short) == ('3m', '1y')  # no "5Y" button that would show 14 months
     tiny = SubSignal('vix', 20, 'none', '', history=long.history.tail(40))
     assert available_ranges(tiny) == ('1y',)
     monthly = SubSignal('margin_debt', 0, 'leveraging', '', history=pd.DataFrame({'month': pd.date_range('1997-01-01', periods=357, freq='MS'), 'debit_balances': 1.}))
-    assert available_ranges(monthly) == ('1y', '5y', 'max')
+    assert available_ranges(monthly) == ('1y', '5y')
     assert available_ranges(SubSignal('fed_rate', 0, 'flat', '', history=pd.DataFrame({'a': [1]}))) == ()
 
 

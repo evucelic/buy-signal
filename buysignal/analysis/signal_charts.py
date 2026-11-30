@@ -43,11 +43,11 @@ RANGES = {
 }
 DEFAULT_RANGE = "1y"
 SECTION_RANGES = {
-    "market_dip": ("3m", "1y", "5y", "max"),
-    "vix": ("3m", "1y", "5y", "max"),
-    "credit": ("3m", "1y", "5y", "max"),
-    "margin_debt": ("1y", "5y", "max"),
-    "yield_curve": ("1y", "5y", "max"),
+    "market_dip": ("3m", "1y", "5y"),
+    "vix": ("3m", "1y", "5y"),
+    "credit": ("3m", "1y", "5y"),
+    "margin_debt": ("1y", "5y"),
+    "yield_curve": ("1y", "5y"),
 }
 _MONTHLY = {"margin_debt"}
 
@@ -63,7 +63,7 @@ def _series_length(signal: SubSignal, index: str | None = None) -> int:
 
 
 def available_ranges(signal: SubSignal, index: str | None = None) -> tuple[str, ...]:
-    """Named ranges the history can actually fill, then "All" when it holds still more."""
+    """Named ranges the history can actually fill."""
     choices = SECTION_RANGES.get(signal.name, ())
     length = _series_length(signal, index)
     unit = "months" if signal.name in _MONTHLY else "sessions"

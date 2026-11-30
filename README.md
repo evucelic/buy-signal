@@ -22,7 +22,7 @@ Reports: pre-close (16:30 Zagreb) and end of day. Pushes when VIX reaches 22 or 
 
 | Command | |
 |---|---|
-| `/signal` | checklist with chart panels (3M / 1Y / 5Y / All) |
+| `/signal` | checklist with chart panels (3M / 1Y / 5Y) |
 | `/portfolio` | account tabs, below |
 | `/whattobuy [amount]` | whole-share orders for the cash at IBKR, fees included |
 | `/target VUAA 55 VWCG 20 AVWS 20 CASH 5` | target mix |

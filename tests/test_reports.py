@@ -245,9 +245,9 @@ def test_panel_numbers_follow_the_range_button():
     from scripts.preview_entry_report import sample_assessment
     from buysignal.telegram_bot import prepared
     planned, _ = prepared.plan(sample_assessment(), 'abcdef123456', NOW.isoformat())
-    year, everything = planned['credit']['caption'], planned['credit@max']['caption']
-    assert year != everything
+    year, five = planned['credit']['caption'], planned['credit@5y']['caption']
+    assert year != five
     assert 'Past year' in year and '1 yr ago' in year
-    assert 'Since 2016' in everything and 'Nov 2016' in everything
+    assert 'Past 5 years' in five and '5 yrs ago' in five
     assert 'Stress line' in year and 'wider only 1 day in 5' in year  # the line is explained once, briefly
     assert planned['vix@3m']['caption'] != planned['vix@5y']['caption']
