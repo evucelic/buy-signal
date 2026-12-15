@@ -1,7 +1,7 @@
 services:
   bot:
     build: .
-    image: ghcr.io/evucelic/buy-signal:latest   # `docker compose pull` fetches this in production
+    image: ghcr.io/evucelic/buy-signal:${IMAGE_TAG:-latest}   # apphost pins the deployed commit
     container_name: buysignal-bot
     env_file: .env
     environment:

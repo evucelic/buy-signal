@@ -81,5 +81,7 @@ jobs:
           umask 077 && mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # The server's apphost-ssh resets the checkout to this commit, pulls its image, checks
+          # health and rolls back on failure (ops/apphost).
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes "$SSH_USER@$HOST" \
-            'cd ~/buy-signal && git fetch --quiet origin main && git reset --quiet --hard origin/main && docker compose pull && docker compose up -d && docker image prune -a -f'
+            "deploy buysignal $GITHUB_SHA"
