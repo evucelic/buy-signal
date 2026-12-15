@@ -8,3 +8,7 @@ idea.md
 data/reports/
 data/*.sqlite3*
 notes/
+reports/
+research_notes/
+scripts/
+ops/
